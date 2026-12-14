@@ -7670,6 +7670,8 @@
     var $scales = $('#ups-scale button');
     var $face = $('#ups-face');
     var $faceWrap = $('#ups-face-wrap');
+    var $topazWrap = $('#ups-topaz-wrap');
+    var $topazVariant = $('#ups-topaz-variant');
     var $lock = $('#ups-lock');
     var $main = $('#ups-main');
     var $pinForm = $('#ups-pin-form');
@@ -7719,6 +7721,7 @@
       toggleGroup($scales, function ($b) { return Number($b.data('scale')) === scale; });
       // SeedVR2 has no face option; ESRGAN's GFPGAN only suits photos.
       $faceWrap.toggle(model === 'topaz' || (model === 'esrgan' && type === 'photo'));
+      if (model === 'topaz') $topazWrap.removeAttr('hidden'); else $topazWrap.attr('hidden', true);
       $modelNote.text(UPSCALE_MODEL_NOTES[model]);
     }
     function showLocked(msg) {
@@ -7779,7 +7782,7 @@
     // Lock every input while a request is in flight; drop/paste are also rejected in loadFile.
     function setBusy(on) {
       busy = on;
-      $models.add($types).add($scales).add($face).add($back).add($btnChange).add($btnClear).add($btnLock).prop('disabled', on);
+      $models.add($types).add($scales).add($face).add($topazVariant).add($back).add($btnChange).add($btnClear).add($btnLock).prop('disabled', on);
       $models.add($types).add($scales).toggleClass('opacity-50 pointer-events-none', on);
       $faceWrap.toggleClass('opacity-50 pointer-events-none', on);
       $back.toggleClass('opacity-50 pointer-events-none', on);
@@ -7899,7 +7902,7 @@
           res = await fetch(UPSCALE_API_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Upscale-Pin': upscalePinGet() },
-            body: JSON.stringify({ image: dataUrl, model: model, type: type, scale: scale, face: $face.prop('checked') })
+            body: JSON.stringify({ image: dataUrl, model: model, type: type, scale: scale, face: $face.prop('checked'), variant: $topazVariant.val() })
           });
         } catch (e) {
           throw new Error('เชื่อมต่อเซิร์ฟเวอร์ขยายภาพไม่ได้');

@@ -12,6 +12,7 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_BODY_BYTES = Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 1024;
 const ESRGAN_MODELS = { photo: 'RealESRGAN_x4plus', anime: 'RealESRGAN_x4plus_anime_6B' };
 const TOPAZ_MODELS = { photo: 'Standard V2', anime: 'CGI' };
+const TOPAZ_VARIANTS = ['Standard V2', 'High Fidelity V2', 'Recovery V2', 'Text Refine', 'Redefine', 'CGI'];
 const SCALES = [2, 4];
 const DATA_URI_RE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -55,14 +56,14 @@ function isFalOutputUrl(value) {
   }
 }
 
-function buildFalInput(model, type, scale, face, image) {
+function buildFalInput(model, type, scale, face, image, variant) {
   if (model === 'esrgan') {
     return { image_url: image, scale, model: ESRGAN_MODELS[type], face: type === 'photo' && face, output_format: 'png' };
   }
   if (model === 'seedvr') {
     return { image_url: image, upscale_mode: 'factor', upscale_factor: scale, output_format: 'png' };
   }
-  return { image_url: image, model: TOPAZ_MODELS[type], upscale_factor: scale, face_enhancement: face, output_format: 'png' };
+  return { image_url: image, model: variant || TOPAZ_MODELS[type], upscale_factor: scale, face_enhancement: face, output_format: 'png' };
 }
 
 export default {
@@ -113,6 +114,12 @@ export default {
     if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(ESRGAN_MODELS, type)) {
       return json({ error: 'bad_type' }, 400, cors);
     }
+    // 'auto' or missing falls back to the per-type default.
+    let variant = null;
+    if (body.variant !== undefined && body.variant !== 'auto') {
+      if (!TOPAZ_VARIANTS.includes(body.variant)) return json({ error: 'bad_variant' }, 400, cors);
+      variant = body.variant;
+    }
     if (!SCALES.includes(scale)) return json({ error: 'bad_scale' }, 400, cors);
     if (typeof body.image !== 'string') return json({ error: 'bad_image' }, 400, cors);
     const m = DATA_URI_RE.exec(body.image);
@@ -126,7 +133,7 @@ export default {
       falRes = await fetch(FAL_ENDPOINTS[model], {
         method: 'POST',
         headers: { 'Authorization': 'Key ' + env.FAL_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildFalInput(model, type, scale, face, body.image)),
+        body: JSON.stringify(buildFalInput(model, type, scale, face, body.image, variant)),
         signal: AbortSignal.timeout(FAL_TIMEOUT_MS)
       });
     } catch (e) {

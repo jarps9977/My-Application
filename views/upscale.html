@@ -71,10 +71,24 @@
   </div>
 
   <div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-1.5 mb-4">
+    <div class="flex items-center flex-wrap gap-x-4 gap-y-1.5">
+    <label class="flex items-center gap-2 text-[13px] font-semibold" id="ups-topaz-wrap" hidden>
+      รุ่นย่อย
+      <select id="ups-topaz-variant" class="rounded-lg border border-line bg-surface2 text-ink text-[12.5px] font-semibold px-2 py-1.5 focus:outline focus:outline-2 focus:outline-accent focus:outline-offset-1">
+        <option value="auto">อัตโนมัติ (ตามประเภทภาพ)</option>
+        <option value="Standard V2">Standard V2 · ภาพทั่วไป</option>
+        <option value="High Fidelity V2">High Fidelity V2 · รักษารายละเอียดเดิม</option>
+        <option value="Recovery V2">Recovery V2 · ภาพเล็ก/คุณภาพต่ำ</option>
+        <option value="Text Refine">Text Refine · ภาพที่มีตัวหนังสือ</option>
+        <option value="Redefine">Redefine · สร้างรายละเอียดใหม่</option>
+        <option value="CGI">CGI · การ์ตูน/กราฟิก</option>
+      </select>
+    </label>
     <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer" id="ups-face-wrap">
       <input type="checkbox" id="ups-face" class="accent-accent w-[15px] h-[15px] cursor-pointer" checked />
       ปรับใบหน้าให้คมขึ้น
     </label>
+    </div>
     <span class="text-[12px] text-inksoft" id="ups-model-note"></span>
   </div>
 
