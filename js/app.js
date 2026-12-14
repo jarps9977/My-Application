@@ -484,7 +484,7 @@
     { id: 'file-encrypt', label: 'เข้ารหัสไฟล์', desc: 'ใส่รหัสผ่านป้องกันไฟล์', enabled: true, img: 'assets/protect-file.webp', cats: ['security'] },
     { id: 'file-decrypt', label: 'ถอดรหัสไฟล์', desc: 'ปลดรหัสผ่านไฟล์ด้วยรหัสที่ถูกต้อง', enabled: true, img: 'assets/unlock-file.webp', cats: ['security'] },
     { id: 'compress', label: 'บีบอัดรูปภาพ', desc: 'ลดขนาดไฟล์รูปภาพ แบบไม่เสียคุณภาพ', enabled: true, img: 'assets/compress-image.webp', cats: ['image'] },
-    { id: 'upscale', label: 'ขยายภาพด้วย AI', desc: 'เพิ่มความละเอียดรูป 2x / 4x ด้วย AI', enabled: true, img: 'assets/compress-image.webp', cats: ['image'] },
+    { id: 'upscale', label: 'AI Image Upscaler', desc: 'เพิ่มความละเอียดรูป 2x / 4x ด้วย AI', enabled: true, img: 'assets/upscales-img.webp', cats: ['image'] },
     { id: 'ocr', label: 'อ่านข้อความจากภาพ', desc: 'ดึงข้อความจากรูปภาพ (OCR)', enabled: true, img: 'assets/ocr.webp', cats: ['image', 'text'] },
     { id: 'color-picker', label: 'ดึงสีจากรูป', desc: 'ดูดสีและชุดสีหลักจากรูป ได้ค่า HEX, RGB, HSL', enabled: true, img: 'assets/pick-color.webp', cats: ['image'] },
     { id: 'brick-breaker', label: 'Brick Breaker', desc: 'เกมทุบอิฐ เก็บไอเทมเพิ่มลูกบอลให้เต็มจอ', enabled: true, img: 'assets/brick-breaker.webp', cats: ['game'] },
