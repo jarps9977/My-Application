@@ -52,6 +52,7 @@
   var $viewBrickBreaker = $(); // populated once views/brick-breaker.html is fetched and mounted
   var $viewSpotDifference = $(); // populated once views/spot-difference.html is fetched and mounted
   var $viewImageCompress = $(); // populated once views/image-compress.html is fetched and mounted
+  var $viewUpscale = $(); // populated once views/upscale.html is fetched and mounted
   var $viewHtmlPreview = $(); // populated once views/html-preview.html is fetched and mounted
   var $viewConvertCase = $(); // populated once views/convert-case.html is fetched and mounted
   var $viewCodeFormat = $(); // populated once views/code-format.html is fetched and mounted
@@ -76,6 +77,7 @@
     $viewBrickBreaker.attr('hidden', true);
     $viewSpotDifference.attr('hidden', true);
     $viewImageCompress.attr('hidden', true);
+    $viewUpscale.attr('hidden', true);
     $viewHtmlPreview.attr('hidden', true);
     $viewConvertCase.attr('hidden', true);
     $viewCodeFormat.attr('hidden', true);
@@ -368,6 +370,20 @@
     console.error('ไม่สามารถโหลด views/image-compress.html ได้');
   });
 
+  // Same fetch-and-mount pattern for the "AI upscale" view
+  // (views/upscale.html).
+  var upscaleViewReady = lazyView('views/upscale.html').done(function (html) {
+    $('#view-upscale-mount').replaceWith(html);
+    $viewUpscale = $('#view-upscale');
+    $('#btn-upscale-back').on('click', function () {
+      $viewUpscale.attr('hidden', true);
+      $viewHome.removeAttr('hidden');
+    });
+    initUpscaleView();
+  }).fail(function () {
+    console.error('ไม่สามารถโหลด views/upscale.html ได้');
+  });
+
   // Same fetch-and-mount pattern for the "HTML preview" view
   // (views/html-preview.html).
   var htmlPreviewViewReady = lazyView('views/html-preview.html').done(function (html) {
@@ -461,6 +477,7 @@
     { id: 'file-encrypt', label: 'เข้ารหัสไฟล์', desc: 'ใส่รหัสผ่านป้องกันไฟล์', enabled: true, img: 'assets/protect-file.webp', cats: ['security'] },
     { id: 'file-decrypt', label: 'ถอดรหัสไฟล์', desc: 'ปลดรหัสผ่านไฟล์ด้วยรหัสที่ถูกต้อง', enabled: true, img: 'assets/unlock-file.webp', cats: ['security'] },
     { id: 'compress', label: 'บีบอัดรูปภาพ', desc: 'ลดขนาดไฟล์รูปภาพ แบบไม่เสียคุณภาพ', enabled: true, img: 'assets/compress-image.webp', cats: ['image'] },
+    { id: 'upscale', label: 'ขยายภาพด้วย AI', desc: 'เพิ่มความละเอียดรูป 2x / 4x ด้วย AI', enabled: true, img: 'assets/compress-image.webp', cats: ['image'] },
     { id: 'ocr', label: 'อ่านข้อความจากภาพ', desc: 'ดึงข้อความจากรูปภาพ (OCR)', enabled: true, img: 'assets/ocr.webp', cats: ['image', 'text'] },
     { id: 'color-picker', label: 'ดึงสีจากรูป', desc: 'ดูดสีและชุดสีหลักจากรูป ได้ค่า HEX, RGB, HSL', enabled: true, img: 'assets/pick-color.webp', cats: ['image'] },
     { id: 'brick-breaker', label: 'Brick Breaker', desc: 'เกมทุบอิฐ เก็บไอเทมเพิ่มลูกบอลให้เต็มจอ', enabled: true, img: 'assets/brick-breaker.webp', cats: ['game'] },
@@ -579,7 +596,7 @@
     'file-encrypt': fileEncryptViewReady, 'file-decrypt': fileDecryptViewReady, ocr: ocrViewReady,
     'text-compare': textCompareViewReady, 'db-compare': dbCompareViewReady, 'convert-case': convertCaseViewReady,
     'html-preview': htmlPreviewViewReady, 'code-format': codeFormatViewReady, 'json-format': jsonFormatViewReady,
-    compress: imageCompressViewReady, 'color-picker': colorPickerViewReady,
+    compress: imageCompressViewReady, upscale: upscaleViewReady, 'color-picker': colorPickerViewReady,
     'brick-breaker': brickBreakerViewReady, 'spot-difference': spotDifferenceViewReady
   };
   // Warm up a tool's view and libs while the pointer is on its tile, so the click opens instantly.
@@ -722,6 +739,10 @@
     } else if (tool.id === 'compress') {
       $el.on('click', function () {
         $.when(imageCompressViewReady).done(function () { openView($viewImageCompress); });
+      });
+    } else if (tool.id === 'upscale') {
+      $el.on('click', function () {
+        $.when(upscaleViewReady).done(function () { openView($viewUpscale); });
       });
     } else if (tool.id === 'color-picker') {
       $el.on('click', function () {
@@ -7585,6 +7606,241 @@
       setStatus('', 'neutral');
       render();
     });
+  }
+
+  // ---------- AI upscale ----------
+  // Requests go to the Cloudflare Worker in worker/upscale, which holds FAL_KEY.
+  // Never put the fal.ai key in this file: everything here is public.
+  var UPSCALE_API_URL = 'https://toolbox-upscale.jarps-tools.workers.dev/upscale';
+  var UPSCALE_MAX_BYTES = 10 * 1024 * 1024;
+  // Caps output at ~36 MP, same budget as the compress tool.
+  var UPSCALE_MAX_INPUT_PIXELS = { 2: 9 * 1000 * 1000, 4: 2.25 * 1000 * 1000 };
+  var UPSCALE_ERRORS = {
+    rate_limited: 'ใช้งานถี่เกินไป รอสักครู่แล้วลองใหม่',
+    too_large: 'ไฟล์ใหญ่เกิน 10 MB',
+    bad_image: 'รูปแบบไฟล์ไม่ถูกต้อง',
+    upstream_timeout: 'ประมวลผลนานเกินไป ลองใช้รูปที่เล็กลง',
+    upstream_error: 'บริการขยายภาพขัดข้อง ลองใหม่อีกครั้ง',
+    not_configured: 'เซิร์ฟเวอร์ยังไม่ได้ตั้งค่า FAL_KEY',
+    forbidden: 'โดเมนนี้ไม่ได้รับอนุญาตให้ใช้บริการขยายภาพ'
+  };
+
+  function initUpscaleView() {
+    var file = null, mime = '', srcUrl = null, srcW = 0, srcH = 0;
+    var outBlob = null, outUrl = null;
+    var type = 'photo', scale = 2, busy = false;
+
+    var $dropzone = $('#ups-dropzone');
+    var $fileInput = $('#ups-file-input');
+    var $uploadError = $('#ups-upload-error');
+    var $panel = $('#ups-panel');
+    var $before = $('#ups-before');
+    var $beforeInfo = $('#ups-before-info');
+    var $after = $('#ups-after');
+    var $afterPh = $('#ups-after-placeholder');
+    var $afterInfo = $('#ups-after-info');
+    var $btnRun = $('#btn-ups-run');
+    var $btnDl = $('#btn-ups-download');
+    var $statusEl = $('#ups-status');
+    var $types = $('#ups-type button');
+    var $scales = $('#ups-scale button');
+    var $face = $('#ups-face');
+    var $faceWrap = $('#ups-face-wrap');
+
+    function setStatus(msg, kind) {
+      $statusEl.text(msg || '');
+      $statusEl.removeClass('text-good text-bad text-inksoft');
+      if (kind === 'good') $statusEl.addClass('text-good');
+      else if (kind === 'bad') $statusEl.addClass('text-bad');
+      else $statusEl.addClass('text-inksoft');
+    }
+    function toggleGroup($btns, isOn) {
+      $btns.each(function () {
+        var on = isOn($(this));
+        $(this).attr('aria-checked', on ? 'true' : 'false')
+          .toggleClass('bg-accent text-accentink shadow-sm', on)
+          .toggleClass('text-inksoft hover:text-ink', !on);
+      });
+    }
+    function renderOptions() {
+      toggleGroup($types, function ($b) { return $b.data('type') === type; });
+      toggleGroup($scales, function ($b) { return Number($b.data('scale')) === scale; });
+      $faceWrap.toggle(type === 'photo');
+    }
+    function limitError() {
+      if (!file || srcW * srcH <= UPSCALE_MAX_INPUT_PIXELS[scale]) return '';
+      return 'ภาพใหญ่เกินไปสำหรับ ' + scale + 'x (สูงสุดประมาณ ' + (UPSCALE_MAX_INPUT_PIXELS[scale] / 1e6) + ' ล้านพิกเซล)';
+    }
+    function updateRunState() {
+      var err = limitError();
+      $btnRun.prop('disabled', !file || busy || !!err);
+      if (err) setStatus(err, 'bad');
+    }
+    function clearResult() {
+      if (outUrl) URL.revokeObjectURL(outUrl);
+      outUrl = null;
+      outBlob = null;
+      $after.attr('hidden', true).removeAttr('src');
+      $afterPh.removeAttr('hidden');
+      $afterInfo.text('');
+      $btnDl.prop('disabled', true);
+    }
+    function detectMime(f) {
+      var t = (f.type || '').toLowerCase().replace('image/jpg', 'image/jpeg');
+      if (/^image\/(jpeg|png|webp)$/.test(t)) return t;
+      var m = /\.(jpe?g|png|webp)$/i.exec(f.name || '');
+      if (!m) return '';
+      var ext = m[1].toLowerCase();
+      return ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    }
+
+    function loadFile(f) {
+      if (!f) return;
+      var fMime = detectMime(f);
+      if (!fMime) { $uploadError.text('รองรับเฉพาะ JPG, PNG, WEBP'); return; }
+      if (f.size > UPSCALE_MAX_BYTES) { $uploadError.text('ไฟล์ใหญ่เกิน 10 MB'); return; }
+      if (busy) { $uploadError.text('รอให้ขยายภาพปัจจุบันเสร็จก่อน'); return; }
+      $uploadError.text('');
+      var url = URL.createObjectURL(f);
+      var img = new Image();
+      img.onload = function () {
+        if (srcUrl) URL.revokeObjectURL(srcUrl);
+        file = f;
+        mime = fMime;
+        srcUrl = url;
+        srcW = img.naturalWidth;
+        srcH = img.naturalHeight;
+        $before.attr('src', url);
+        $beforeInfo.text(srcW + ' × ' + srcH + ' · ' + formatSize(f.size));
+        clearResult();
+        $panel.css('display', 'block');
+        setStatus('', 'neutral');
+        updateRunState();
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        $uploadError.text('อ่านรูปภาพไม่ได้');
+      };
+      img.src = url;
+    }
+
+    function readDataUrl(f) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = function () { reject(new Error('อ่านไฟล์ไม่สำเร็จ')); };
+        reader.readAsDataURL(f);
+      });
+    }
+
+    async function run() {
+      if (!file || busy) return;
+      if (!UPSCALE_API_URL) { setStatus('ยังไม่ได้ตั้งค่า UPSCALE_API_URL ใน js/app.js', 'bad'); return; }
+      var current = file;
+      busy = true;
+      updateRunState();
+      clearResult();
+      setStatus('กำลังขยายภาพ… อาจใช้เวลา 10–60 วินาที', 'neutral');
+      try {
+        var dataUrl = await readDataUrl(current);
+        // Browsers may report an empty or non-standard type; the worker only accepts these three.
+        dataUrl = dataUrl.replace(/^data:[^;,]*;/, 'data:' + mime + ';');
+        var res;
+        try {
+          res = await fetch(UPSCALE_API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: dataUrl, type: type, scale: scale, face: type === 'photo' && $face.prop('checked') })
+          });
+        } catch (e) {
+          throw new Error('เชื่อมต่อเซิร์ฟเวอร์ขยายภาพไม่ได้');
+        }
+        if (!res.ok) {
+          var code = '';
+          try { code = (await res.json()).error; } catch (e) { /* non-JSON error body */ }
+          throw new Error(UPSCALE_ERRORS[code] || ('ขยายภาพไม่สำเร็จ (HTTP ' + res.status + ')'));
+        }
+        var blob = await res.blob();
+        if (!/^image\/(png|jpeg|webp)$/.test(blob.type)) throw new Error('ผลลัพธ์ไม่ใช่รูปภาพ');
+        if (current !== file) return;
+        outBlob = blob;
+        outUrl = URL.createObjectURL(blob);
+        $after.one('load', function () {
+          $afterInfo.text(this.naturalWidth + ' × ' + this.naturalHeight + ' · ' + formatSize(blob.size));
+        });
+        $after.attr('src', outUrl).removeAttr('hidden');
+        $afterPh.attr('hidden', true);
+        $btnDl.prop('disabled', false);
+        setStatus('ขยายภาพสำเร็จ', 'good');
+      } catch (err) {
+        console.error(err);
+        if (current === file) setStatus((err && err.message) || 'ขยายภาพไม่สำเร็จ', 'bad');
+      } finally {
+        busy = false;
+        updateRunState();
+      }
+    }
+
+    async function download() {
+      if (!outBlob) return;
+      var name = file.name || 'image';
+      var dotIdx = name.lastIndexOf('.');
+      var base = dotIdx > 0 ? name.slice(0, dotIdx) : name;
+      var ext = outBlob.type === 'image/jpeg' ? 'jpg' : outBlob.type.split('/')[1];
+      try {
+        var res = await deliverFiles([{ name: base + '-upscaled-' + scale + 'x.' + ext, blob: outBlob }], 'upscaled-' + fileTimestamp(new Date()));
+        setStatus(res.status === 'saved' ? 'บันทึกไฟล์สำเร็จ' : 'ส่งไฟล์เรียบร้อย', 'good');
+      } catch (err) {
+        setStatus(describeDownloadError(err), err && err.code === 'declined' ? 'neutral' : 'bad');
+      }
+    }
+
+    $types.on('click', function () {
+      type = $(this).data('type') === 'anime' ? 'anime' : 'photo';
+      renderOptions();
+    });
+    $scales.on('click', function () {
+      scale = Number($(this).data('scale')) === 4 ? 4 : 2;
+      renderOptions();
+      if (!limitError() && !busy) setStatus('', 'neutral');
+      updateRunState();
+    });
+    $dropzone.on('click', function () { $fileInput.trigger('click'); });
+    $dropzone.on('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $fileInput.trigger('click'); }
+    });
+    $dropzone.on('dragenter dragover', function (e) {
+      e.preventDefault();
+      $dropzone.removeClass('border-line').addClass('border-accent bg-accentsoft');
+    });
+    $dropzone.on('dragleave drop', function (e) {
+      e.preventDefault();
+      $dropzone.removeClass('border-accent bg-accentsoft').addClass('border-line');
+    });
+    $dropzone.on('drop', function (e) {
+      var dt = e.originalEvent.dataTransfer;
+      if (dt && dt.files && dt.files[0]) loadFile(dt.files[0]);
+    });
+    $fileInput.on('change', function () {
+      loadFile($fileInput[0].files[0]);
+      $fileInput.val('');
+    });
+    $(document).on('paste', function (e) {
+      if ($viewUpscale.attr('hidden') !== undefined) return;
+      var clip = (e.originalEvent.clipboardData && e.originalEvent.clipboardData.items) || [];
+      for (var i = 0; i < clip.length; i++) {
+        if (clip[i].kind !== 'file' || !/^image\//.test(clip[i].type)) continue;
+        var blob = clip[i].getAsFile();
+        if (!blob) continue;
+        var ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        e.preventDefault();
+        loadFile(new File([blob], 'pasted-image-' + fileTimestamp(new Date()) + '.' + ext, { type: blob.type }));
+        return;
+      }
+    });
+    $btnRun.on('click', run);
+    $btnDl.on('click', download);
+    renderOptions();
   }
 
   // ---------- HTML preview ----------

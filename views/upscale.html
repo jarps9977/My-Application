@@ -1,0 +1,83 @@
+<section id="view-upscale" class="animate-fade-in" hidden>
+  <div class="mt-9 mb-5">
+    <button class="inline-flex items-center gap-1.5 bg-transparent border-none text-inksoft text-sm font-semibold cursor-pointer py-1.5 hover:text-ink" id="btn-upscale-back" type="button">
+      <i class="bi bi-chevron-left text-base leading-none"></i>
+      กลับหน้าหลัก
+    </button>
+  </div>
+
+  <div class="flex items-center gap-3 mb-5">
+    <span class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-accentsoft text-accent">
+      <i class="bi bi-arrows-angle-expand text-lg leading-none"></i>
+    </span>
+    <h2 class="text-xl font-extrabold">ขยายภาพด้วย AI</h2>
+  </div>
+
+  <p class="text-[12.5px] text-inksoft -mt-3 mb-4 leading-relaxed">
+    เพิ่มความละเอียดรูป 2x หรือ 4x ด้วย Real-ESRGAN ผ่าน fal.ai · รูปจะถูกส่งไปประมวลผลบนเซิร์ฟเวอร์ภายนอก ไม่ควรใช้กับรูปที่เป็นข้อมูลส่วนตัว
+  </p>
+
+  <div class="grid grid-cols-2 gap-3 mb-3">
+    <div>
+      <div class="text-[12px] font-bold text-inksoft mb-1.5">ประเภทภาพ</div>
+      <div id="ups-type" role="radiogroup" aria-label="ประเภทภาพ" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface border border-line shadow-sm">
+        <button type="button" role="radio" data-type="photo" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-bold cursor-pointer transition-colors duration-150">
+          <i class="bi bi-camera text-sm leading-none"></i> ภาพถ่าย
+        </button>
+        <button type="button" role="radio" data-type="anime" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-bold cursor-pointer transition-colors duration-150">
+          <i class="bi bi-brush text-sm leading-none"></i> การ์ตูน
+        </button>
+      </div>
+    </div>
+    <div>
+      <div class="text-[12px] font-bold text-inksoft mb-1.5">ขยาย</div>
+      <div id="ups-scale" role="radiogroup" aria-label="อัตราการขยาย" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface border border-line shadow-sm">
+        <button type="button" role="radio" data-scale="2" class="flex items-center justify-center px-3 py-2 rounded-lg text-[13px] font-bold cursor-pointer transition-colors duration-150">2x</button>
+        <button type="button" role="radio" data-scale="4" class="flex items-center justify-center px-3 py-2 rounded-lg text-[13px] font-bold cursor-pointer transition-colors duration-150">4x</button>
+      </div>
+    </div>
+  </div>
+
+  <label class="flex items-center gap-2 text-[13px] font-semibold mb-4 cursor-pointer" id="ups-face-wrap">
+    <input type="checkbox" id="ups-face" class="accent-accent w-[15px] h-[15px] cursor-pointer" />
+    ปรับใบหน้าให้คมขึ้น (GFPGAN)
+  </label>
+
+  <div id="ups-dropzone" class="border-2 border-dashed border-line rounded-2xl bg-surface px-6 py-7 text-center cursor-pointer transition-colors duration-150" tabindex="0" role="button" aria-label="อัปโหลดรูปภาพ">
+    <i class="bi bi-cloud-arrow-up text-2xl text-inkfaint mb-2 block"></i>
+    <div><strong class="text-sm font-bold">ลากรูปภาพมาวางที่นี่ หรือกด Ctrl+V เพื่อวางรูป</strong></div>
+    <p class="text-[12.5px] text-inksoft mt-1">หรือ <span class="text-accentdeep font-semibold underline underline-offset-2">เลือกไฟล์จากเครื่อง</span> (JPG, PNG, WEBP · ไม่เกิน 10 MB)</p>
+    <div class="text-bad text-[12.5px] mt-2 text-center" id="ups-upload-error"></div>
+  </div>
+  <input type="file" id="ups-file-input" accept="image/jpeg,image/png,image/webp" class="sr-only" />
+
+  <div class="panel bg-surface border border-line rounded-2xl p-4 shadow-sm mt-4" id="ups-panel" style="display:none;">
+    <div class="grid grid-cols-2 gap-3">
+      <figure class="m-0">
+        <div class="flex items-center justify-center aspect-square rounded-xl overflow-hidden bg-surface2 ring-1 ring-line">
+          <img id="ups-before" alt="ภาพต้นฉบับ" class="max-h-full max-w-full object-contain" />
+        </div>
+        <figcaption class="text-[11.5px] text-inksoft mt-1.5 text-center" id="ups-before-info"></figcaption>
+      </figure>
+      <figure class="m-0">
+        <div class="flex items-center justify-center aspect-square rounded-xl overflow-hidden bg-surface2 ring-1 ring-line" id="ups-after-box">
+          <i class="bi bi-image text-2xl text-inkfaint" id="ups-after-placeholder"></i>
+          <img id="ups-after" alt="ภาพที่ขยายแล้ว" class="max-h-full max-w-full object-contain" hidden />
+        </div>
+        <figcaption class="text-[11.5px] text-inksoft mt-1.5 text-center" id="ups-after-info"></figcaption>
+      </figure>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2 mt-4">
+      <button class="btn px-3.5 py-2.5 rounded-xl border-none bg-accent text-accentink text-sm font-bold cursor-pointer flex items-center justify-center gap-2 hover:bg-accentdeep disabled:opacity-50 disabled:pointer-events-none" id="btn-ups-run" type="button">
+        <i class="bi bi-stars text-sm leading-none"></i>
+        <span class="btn-label">ขยายภาพ</span>
+      </button>
+      <button class="btn px-3.5 py-2.5 rounded-xl border border-line bg-surface2 text-ink text-sm font-bold cursor-pointer flex items-center justify-center gap-2 hover:border-accent disabled:opacity-50 disabled:pointer-events-none" id="btn-ups-download" type="button" disabled>
+        <i class="bi bi-download text-sm leading-none"></i>
+        ดาวน์โหลด
+      </button>
+    </div>
+    <div class="status-line mt-2.5 text-[12.5px] min-h-[16px]" id="ups-status"></div>
+  </div>
+</section>

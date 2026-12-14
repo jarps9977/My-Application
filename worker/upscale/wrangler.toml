@@ -1,0 +1,15 @@
+name = "toolbox-upscale"
+main = "upscale-proxy.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://jarps9977.github.io"
+
+# Per-IP limit: 5 requests per 60s.
+[[ratelimits]]
+name = "UPSCALE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
