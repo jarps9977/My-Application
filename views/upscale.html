@@ -10,13 +10,37 @@
     <span class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-accentsoft text-accent">
       <i class="bi bi-arrows-angle-expand text-lg leading-none"></i>
     </span>
-    <h2 class="text-xl font-extrabold">ขยายภาพด้วย AI</h2>
+    <h2 class="flex-1 text-xl font-extrabold">ขยายภาพด้วย AI</h2>
+    <button type="button" id="btn-ups-lock" class="flex items-center gap-1.5 bg-surface2 border border-line text-ink text-[12.5px] font-bold px-3 py-1.5 rounded-lg cursor-pointer hover:border-bad hover:text-bad disabled:opacity-50 disabled:pointer-events-none" hidden>
+      <i class="bi bi-lock text-sm leading-none"></i> ล็อก
+    </button>
   </div>
 
   <p class="text-[12.5px] text-inksoft -mt-3 mb-4 leading-relaxed">
     เพิ่มความละเอียดรูป 2x หรือ 4x ด้วย AI ผ่าน fal.ai · รูปจะถูกส่งไปประมวลผลบนเซิร์ฟเวอร์ภายนอก ไม่ควรใช้กับรูปที่เป็นข้อมูลส่วนตัว
   </p>
 
+  <!-- Team-only: the worker rejects requests without the shared PIN. -->
+  <div id="ups-lock" class="panel bg-surface border border-line rounded-2xl p-5 shadow-sm max-w-md" hidden>
+    <form id="ups-pin-form" autocomplete="off" novalidate>
+      <label for="ups-pin" class="flex items-center gap-2 text-sm font-bold mb-2">
+        <i class="bi bi-shield-lock text-accent text-base leading-none"></i> ใส่ PIN ของทีมเพื่อใช้งาน
+      </label>
+      <div class="flex gap-2">
+        <input type="password" id="ups-pin" maxlength="128" autocomplete="off" spellcheck="false" class="flex-1 min-w-0 px-3 py-2 rounded-lg border border-line bg-surface2 text-ink text-sm focus:outline-none focus:border-accent" />
+        <button type="submit" id="btn-ups-unlock" class="flex items-center gap-1.5 px-4 py-2 rounded-lg border-none bg-accent text-accentink text-sm font-bold cursor-pointer hover:bg-accentdeep disabled:opacity-50 disabled:pointer-events-none">
+          <i class="bi bi-unlock text-sm leading-none"></i> ปลดล็อก
+        </button>
+      </div>
+      <label class="flex items-center gap-2 text-[12.5px] text-inksoft mt-2.5 cursor-pointer">
+        <input type="checkbox" id="ups-pin-remember" class="accent-accent w-[15px] h-[15px] cursor-pointer" />
+        จดจำในเครื่องนี้ (ไม่ควรใช้กับเครื่องสาธารณะ)
+      </label>
+      <div class="text-bad text-[12.5px] mt-2 min-h-[16px]" id="ups-pin-error"></div>
+    </form>
+  </div>
+
+  <div id="ups-main" hidden>
   <div class="grid grid-cols-1 md:grid-cols-[1.5fr_1fr_1fr] gap-3 mb-3">
     <div>
       <div class="text-[12px] font-bold text-inksoft mb-1.5">โมเดล</div>
@@ -113,6 +137,7 @@
       </button>
     </div>
     <div class="status-line mt-2.5 text-[12.5px] min-h-[16px]" id="ups-status"></div>
+  </div>
   </div>
 
   <!-- Full-screen result preview; "fit" shows the whole image, "actual" shows real pixels -->

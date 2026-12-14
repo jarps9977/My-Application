@@ -7622,8 +7622,19 @@
     upstream_timeout: 'ประมวลผลนานเกินไป ลองใช้รูปที่เล็กลง',
     upstream_error: 'บริการขยายภาพขัดข้อง ลองใหม่อีกครั้ง',
     not_configured: 'เซิร์ฟเวอร์ยังไม่ได้ตั้งค่า FAL_KEY',
-    forbidden: 'โดเมนนี้ไม่ได้รับอนุญาตให้ใช้บริการขยายภาพ'
+    forbidden: 'โดเมนนี้ไม่ได้รับอนุญาตให้ใช้บริการขยายภาพ',
+    bad_pin: 'PIN ไม่ถูกต้อง'
   };
+  var UPSCALE_VERIFY_URL = UPSCALE_API_URL.replace(/\/upscale$/, '/verify');
+  var UPSCALE_PIN_KEY = 'toolbox.upscalePin';
+  // Session by default; localStorage only when the user ticks "remember".
+  function upscalePinGet() {
+    try { return sessionStorage.getItem(UPSCALE_PIN_KEY) || storeGet(UPSCALE_PIN_KEY) || ''; } catch (e) { return storeGet(UPSCALE_PIN_KEY) || ''; }
+  }
+  function upscalePinSet(pin, remember) {
+    try { if (pin) sessionStorage.setItem(UPSCALE_PIN_KEY, pin); else sessionStorage.removeItem(UPSCALE_PIN_KEY); } catch (e) { /* storage unavailable */ }
+    storeSet(UPSCALE_PIN_KEY, pin && remember ? pin : null);
+  }
   // Prices from fal.ai model pages; THB figures are rough estimates.
   var UPSCALE_MODEL_NOTES = {
     esrgan: 'Real-ESRGAN · เร็ว ราคาถูก (~0.1 บาท/ภาพ) · ตัวหนังสือและหน้าคนขนาดเล็กอาจเพี้ยน',
@@ -7652,6 +7663,14 @@
     var $scales = $('#ups-scale button');
     var $face = $('#ups-face');
     var $faceWrap = $('#ups-face-wrap');
+    var $lock = $('#ups-lock');
+    var $main = $('#ups-main');
+    var $pinForm = $('#ups-pin-form');
+    var $pin = $('#ups-pin');
+    var $pinRemember = $('#ups-pin-remember');
+    var $pinError = $('#ups-pin-error');
+    var $btnUnlock = $('#btn-ups-unlock');
+    var $btnLock = $('#btn-ups-lock');
     var $models = $('#ups-model button');
     var $modelNote = $('#ups-model-note');
     var $fileName = $('#ups-file-name');
@@ -7695,6 +7714,48 @@
       $faceWrap.toggle(model === 'topaz' || (model === 'esrgan' && type === 'photo'));
       $modelNote.text(UPSCALE_MODEL_NOTES[model]);
     }
+    function showLocked(msg) {
+      closeViewer();
+      $main.attr('hidden', true);
+      $btnLock.attr('hidden', true);
+      $lock.removeAttr('hidden');
+      $pin.val('');
+      $pinError.text(msg || '');
+      $pin.trigger('focus');
+    }
+    function showUnlocked() {
+      $lock.attr('hidden', true);
+      $pinError.text('');
+      $main.removeAttr('hidden');
+      $btnLock.removeAttr('hidden');
+    }
+    async function unlock() {
+      var pin = $pin.val();
+      if (!pin) { $pinError.text('กรุณาใส่ PIN'); return; }
+      $btnUnlock.prop('disabled', true);
+      $pinError.text('');
+      try {
+        var res;
+        try {
+          res = await fetch(UPSCALE_VERIFY_URL, { method: 'POST', headers: { 'X-Upscale-Pin': pin } });
+        } catch (e) {
+          throw new Error('เชื่อมต่อเซิร์ฟเวอร์ขยายภาพไม่ได้');
+        }
+        if (res.status === 204) {
+          upscalePinSet(pin, $pinRemember.prop('checked'));
+          showUnlocked();
+          return;
+        }
+        var code = '';
+        try { code = (await res.json()).error; } catch (e) { /* non-JSON error body */ }
+        throw new Error(UPSCALE_ERRORS[code] || ('ตรวจสอบ PIN ไม่สำเร็จ (HTTP ' + res.status + ')'));
+      } catch (err) {
+        $pinError.text((err && err.message) || 'ตรวจสอบ PIN ไม่สำเร็จ');
+        $pin.trigger('select');
+      } finally {
+        $btnUnlock.prop('disabled', false);
+      }
+    }
     function showFileError(msg) {
       $uploadError.text(msg || '');
       $panelError.text(msg || '');
@@ -7711,7 +7772,7 @@
     // Lock every input while a request is in flight; drop/paste are also rejected in loadFile.
     function setBusy(on) {
       busy = on;
-      $models.add($types).add($scales).add($face).add($back).add($btnChange).add($btnClear).prop('disabled', on);
+      $models.add($types).add($scales).add($face).add($back).add($btnChange).add($btnClear).add($btnLock).prop('disabled', on);
       $models.add($types).add($scales).toggleClass('opacity-50 pointer-events-none', on);
       $faceWrap.toggleClass('opacity-50 pointer-events-none', on);
       $back.toggleClass('opacity-50 pointer-events-none', on);
@@ -7830,11 +7891,18 @@
         try {
           res = await fetch(UPSCALE_API_URL, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Upscale-Pin': upscalePinGet() },
             body: JSON.stringify({ image: dataUrl, model: model, type: type, scale: scale, face: $face.prop('checked') })
           });
         } catch (e) {
           throw new Error('เชื่อมต่อเซิร์ฟเวอร์ขยายภาพไม่ได้');
+        }
+        if (res.status === 401) {
+          // PIN was changed or revoked server-side: drop the stored copy and ask again.
+          upscalePinSet('', false);
+          showLocked('PIN หมดอายุหรือถูกเปลี่ยน กรุณาใส่ใหม่');
+          setStatus('', 'neutral');
+          return;
         }
         if (!res.ok) {
           var code = '';
@@ -7887,6 +7955,12 @@
     $types.on('click', function () {
       type = $(this).data('type') === 'anime' ? 'anime' : 'photo';
       renderOptions();
+    });
+    $pinForm.on('submit', function (e) { e.preventDefault(); unlock(); });
+    $btnLock.on('click', function () {
+      if (busy) return;
+      upscalePinSet('', false);
+      showLocked('');
     });
     $btnChange.on('click', function () { if (!busy) $fileInput.trigger('click'); });
     $btnClear.on('click', function () {
@@ -7958,6 +8032,8 @@
       if (e.key === 'Escape') closeViewer();
     });
     renderOptions();
+    // A stored PIN is trusted until the worker answers 401.
+    if (upscalePinGet()) showUnlocked(); else showLocked('');
   }
 
   // ---------- HTML preview ----------

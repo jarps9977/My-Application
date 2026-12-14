@@ -1,5 +1,5 @@
 // Cloudflare Worker: keeps FAL_KEY server-side and forwards upscale requests to fal.ai.
-// Secrets: FAL_KEY (wrangler secret put FAL_KEY). Vars: ALLOWED_ORIGINS (comma-separated).
+// Secrets: FAL_KEY, UPSCALE_PIN (wrangler secret put <NAME>). Vars: ALLOWED_ORIGINS (comma-separated).
 
 const FAL_ENDPOINTS = {
   esrgan: 'https://fal.run/fal-ai/esrgan',
@@ -19,7 +19,7 @@ function corsHeaders(origin) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Upscale-Pin',
     'Access-Control-Max-Age': '86400',
     'Vary': 'Origin'
   };
@@ -30,6 +30,17 @@ function json(body, status, extra) {
     status,
     headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }, extra || {})
   });
+}
+
+// Hash both sides so lengths match, then compare in constant time.
+async function pinMatches(given, expected) {
+  if (typeof given !== 'string' || !given || given.length > 128) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(given)),
+    crypto.subtle.digest('SHA-256', enc.encode(expected))
+  ]);
+  return crypto.subtle.timingSafeEqual(a, b);
 }
 
 // fal serves outputs from fal.media or its GCS bucket; anything else is refused (SSRF guard).
@@ -62,17 +73,24 @@ export default {
     const cors = corsHeaders(origin);
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    if (request.method !== 'POST' || new URL(request.url).pathname !== '/upscale') {
+    const path = new URL(request.url).pathname;
+    if (request.method !== 'POST' || (path !== '/upscale' && path !== '/verify')) {
       return json({ error: 'not_found' }, 404, cors);
     }
-    if (!env.FAL_KEY) return json({ error: 'not_configured' }, 500, cors);
+    // Fail closed: without a configured PIN nobody can use the key.
+    if (!env.FAL_KEY || !env.UPSCALE_PIN) return json({ error: 'not_configured' }, 500, cors);
 
-    // Origin check alone is spoofable outside browsers; per-IP limit caps key abuse.
+    // Runs before the PIN check so it also caps PIN guessing per IP.
     if (env.UPSCALE_LIMITER) {
       const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
       const { success } = await env.UPSCALE_LIMITER.limit({ key: ip });
       if (!success) return json({ error: 'rate_limited' }, 429, cors);
     }
+
+    if (!(await pinMatches(request.headers.get('X-Upscale-Pin'), env.UPSCALE_PIN))) {
+      return json({ error: 'bad_pin' }, 401, cors);
+    }
+    if (path === '/verify') return new Response(null, { status: 204, headers: cors });
 
     const len = Number(request.headers.get('Content-Length'));
     if (!len || len > MAX_BODY_BYTES) return json({ error: 'too_large' }, 413, cors);
