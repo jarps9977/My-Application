@@ -106,9 +106,16 @@
       fail: function (fn) { failFns.push(fn); return api; },
       promise: function () {
         if (!req) {
-          req = $.get(url);
+          req = $.Deferred();
           doneFns.forEach(function (fn) { req.done(fn); });
           failFns.forEach(function (fn) { req.fail(fn); });
+          // no-cache revalidates via ETag, so a new deploy shows up without waiting out max-age.
+          fetch(url, { cache: 'no-cache' })
+            .then(function (res) {
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              return res.text();
+            })
+            .then(function (html) { req.resolve(html); }, function (err) { req.reject(err); });
         }
         return req.promise();
       }
