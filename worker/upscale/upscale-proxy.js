@@ -1,12 +1,17 @@
-// Cloudflare Worker: keeps FAL_KEY server-side and forwards upscale requests to fal.ai ESRGAN.
+// Cloudflare Worker: keeps FAL_KEY server-side and forwards upscale requests to fal.ai.
 // Secrets: FAL_KEY (wrangler secret put FAL_KEY). Vars: ALLOWED_ORIGINS (comma-separated).
 
-const FAL_ENDPOINT = 'https://fal.run/fal-ai/esrgan';
-const FAL_TIMEOUT_MS = 90000;
+const FAL_ENDPOINTS = {
+  esrgan: 'https://fal.run/fal-ai/esrgan',
+  seedvr: 'https://fal.run/fal-ai/seedvr/upscale/image',
+  topaz: 'https://fal.run/fal-ai/topaz/upscale/image'
+};
+const FAL_TIMEOUT_MS = 120000;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 // base64 inflates by 4/3; leave room for the JSON wrapper.
 const MAX_BODY_BYTES = Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 1024;
-const MODELS = { photo: 'RealESRGAN_x4plus', anime: 'RealESRGAN_x4plus_anime_6B' };
+const ESRGAN_MODELS = { photo: 'RealESRGAN_x4plus', anime: 'RealESRGAN_x4plus_anime_6B' };
+const TOPAZ_MODELS = { photo: 'Standard V2', anime: 'CGI' };
 const SCALES = [2, 4];
 const DATA_URI_RE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -27,13 +32,26 @@ function json(body, status, extra) {
   });
 }
 
-function isFalMediaUrl(value) {
+// fal serves outputs from fal.media or its GCS bucket; anything else is refused (SSRF guard).
+function isFalOutputUrl(value) {
   try {
     const u = new URL(value);
-    return u.protocol === 'https:' && (u.hostname === 'fal.media' || u.hostname.endsWith('.fal.media'));
+    if (u.protocol !== 'https:') return false;
+    if (u.hostname === 'fal.media' || u.hostname.endsWith('.fal.media')) return true;
+    return u.hostname === 'storage.googleapis.com' && u.pathname.startsWith('/falserverless/');
   } catch (e) {
     return false;
   }
+}
+
+function buildFalInput(model, type, scale, face, image) {
+  if (model === 'esrgan') {
+    return { image_url: image, scale, model: ESRGAN_MODELS[type], face: type === 'photo' && face, output_format: 'png' };
+  }
+  if (model === 'seedvr') {
+    return { image_url: image, upscale_mode: 'factor', upscale_factor: scale, output_format: 'png' };
+  }
+  return { image_url: image, model: TOPAZ_MODELS[type], upscale_factor: scale, face_enhancement: face, output_format: 'png' };
 }
 
 export default {
@@ -67,10 +85,14 @@ export default {
     }
     if (!body || typeof body !== 'object') return json({ error: 'bad_request' }, 400, cors);
 
+    const model = body.model === undefined ? 'esrgan' : body.model;
     const type = body.type;
     const scale = body.scale;
     const face = body.face === true;
-    if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(MODELS, type)) {
+    if (typeof model !== 'string' || !Object.prototype.hasOwnProperty.call(FAL_ENDPOINTS, model)) {
+      return json({ error: 'bad_model' }, 400, cors);
+    }
+    if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(ESRGAN_MODELS, type)) {
       return json({ error: 'bad_type' }, 400, cors);
     }
     if (!SCALES.includes(scale)) return json({ error: 'bad_scale' }, 400, cors);
@@ -83,23 +105,17 @@ export default {
 
     let falRes;
     try {
-      falRes = await fetch(FAL_ENDPOINT, {
+      falRes = await fetch(FAL_ENDPOINTS[model], {
         method: 'POST',
         headers: { 'Authorization': 'Key ' + env.FAL_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          image_url: body.image,
-          scale,
-          model: MODELS[type],
-          face: type === 'photo' && face,
-          output_format: 'png'
-        }),
+        body: JSON.stringify(buildFalInput(model, type, scale, face, body.image)),
         signal: AbortSignal.timeout(FAL_TIMEOUT_MS)
       });
     } catch (e) {
       return json({ error: 'upstream_timeout' }, 504, cors);
     }
     if (!falRes.ok) {
-      console.error('fal error status', falRes.status);
+      console.error('fal error', model, falRes.status);
       return json({ error: 'upstream_error' }, 502, cors);
     }
 
@@ -110,8 +126,10 @@ export default {
       return json({ error: 'upstream_error' }, 502, cors);
     }
     const url = result && result.image && result.image.url;
-    // Only fetch from fal's own CDN to avoid SSRF via a crafted upstream response.
-    if (!isFalMediaUrl(url)) return json({ error: 'upstream_error' }, 502, cors);
+    if (!isFalOutputUrl(url)) {
+      console.error('unexpected output host', model);
+      return json({ error: 'upstream_error' }, 502, cors);
+    }
 
     const imgRes = await fetch(url);
     const contentType = imgRes.headers.get('Content-Type') || '';

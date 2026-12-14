@@ -14,10 +14,18 @@
   </div>
 
   <p class="text-[12.5px] text-inksoft -mt-3 mb-4 leading-relaxed">
-    เพิ่มความละเอียดรูป 2x หรือ 4x ด้วย Real-ESRGAN ผ่าน fal.ai · รูปจะถูกส่งไปประมวลผลบนเซิร์ฟเวอร์ภายนอก ไม่ควรใช้กับรูปที่เป็นข้อมูลส่วนตัว
+    เพิ่มความละเอียดรูป 2x หรือ 4x ด้วย AI ผ่าน fal.ai · รูปจะถูกส่งไปประมวลผลบนเซิร์ฟเวอร์ภายนอก ไม่ควรใช้กับรูปที่เป็นข้อมูลส่วนตัว
   </p>
 
-  <div class="grid grid-cols-2 gap-3 mb-3">
+  <div class="grid grid-cols-1 md:grid-cols-[1.5fr_1fr_1fr] gap-3 mb-3">
+    <div>
+      <div class="text-[12px] font-bold text-inksoft mb-1.5">โมเดล</div>
+      <div id="ups-model" role="radiogroup" aria-label="โมเดล" class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface border border-line shadow-sm">
+        <button type="button" role="radio" data-model="esrgan" class="flex items-center justify-center px-2 py-2 rounded-lg text-[13px] font-bold cursor-pointer transition-colors duration-150">เร็ว</button>
+        <button type="button" role="radio" data-model="seedvr" class="flex items-center justify-center px-2 py-2 rounded-lg text-[13px] font-bold cursor-pointer transition-colors duration-150">คมชัด</button>
+        <button type="button" role="radio" data-model="topaz" class="flex items-center justify-center px-2 py-2 rounded-lg text-[13px] font-bold cursor-pointer transition-colors duration-150">สูงสุด</button>
+      </div>
+    </div>
     <div>
       <div class="text-[12px] font-bold text-inksoft mb-1.5">ประเภทภาพ</div>
       <div id="ups-type" role="radiogroup" aria-label="ประเภทภาพ" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface border border-line shadow-sm">
@@ -38,10 +46,13 @@
     </div>
   </div>
 
-  <label class="flex items-center gap-2 text-[13px] font-semibold mb-4 cursor-pointer" id="ups-face-wrap">
-    <input type="checkbox" id="ups-face" class="accent-accent w-[15px] h-[15px] cursor-pointer" />
-    ปรับใบหน้าให้คมขึ้น (GFPGAN)
-  </label>
+  <div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-1.5 mb-4">
+    <label class="flex items-center gap-2 text-[13px] font-semibold cursor-pointer" id="ups-face-wrap">
+      <input type="checkbox" id="ups-face" class="accent-accent w-[15px] h-[15px] cursor-pointer" checked />
+      ปรับใบหน้าให้คมขึ้น
+    </label>
+    <span class="text-[12px] text-inksoft" id="ups-model-note"></span>
+  </div>
 
   <div id="ups-dropzone" class="border-2 border-dashed border-line rounded-2xl bg-surface px-6 py-7 text-center cursor-pointer transition-colors duration-150" tabindex="0" role="button" aria-label="อัปโหลดรูปภาพ">
     <i class="bi bi-cloud-arrow-up text-2xl text-inkfaint mb-2 block"></i>
@@ -51,18 +62,41 @@
   </div>
   <input type="file" id="ups-file-input" accept="image/jpeg,image/png,image/webp" class="sr-only" />
 
-  <div class="panel bg-surface border border-line rounded-2xl p-4 shadow-sm mt-4" id="ups-panel" style="display:none;">
-    <div class="grid grid-cols-2 gap-3">
+  <div class="panel bg-surface border border-line rounded-2xl p-4 shadow-sm" id="ups-panel" style="display:none;">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <span class="flex-1 min-w-0 truncate text-[13px] font-bold" id="ups-file-name"></span>
+      <button type="button" id="btn-ups-change" class="flex items-center gap-1.5 bg-surface2 border border-line text-ink text-[12.5px] font-bold px-3 py-1.5 rounded-lg cursor-pointer hover:border-accent hover:text-accentdeep disabled:opacity-50 disabled:pointer-events-none">
+        <i class="bi bi-arrow-repeat text-sm leading-none"></i> เปลี่ยนรูป
+      </button>
+      <button type="button" id="btn-ups-clear" class="flex items-center gap-1.5 bg-surface2 border border-line text-ink text-[12.5px] font-bold px-3 py-1.5 rounded-lg cursor-pointer hover:border-bad hover:text-bad disabled:opacity-50 disabled:pointer-events-none">
+        <i class="bi bi-eraser text-sm leading-none"></i> ล้าง
+      </button>
+    </div>
+    <div class="text-bad text-[12.5px] mb-2" id="ups-panel-error"></div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <figure class="m-0">
-        <div class="flex items-center justify-center aspect-square rounded-xl overflow-hidden bg-surface2 ring-1 ring-line">
+        <div class="ups-stage flex items-center justify-center rounded-xl overflow-hidden bg-surface2 ring-1 ring-line">
           <img id="ups-before" alt="ภาพต้นฉบับ" class="max-h-full max-w-full object-contain" />
         </div>
         <figcaption class="text-[11.5px] text-inksoft mt-1.5 text-center" id="ups-before-info"></figcaption>
       </figure>
       <figure class="m-0">
-        <div class="flex items-center justify-center aspect-square rounded-xl overflow-hidden bg-surface2 ring-1 ring-line" id="ups-after-box">
+        <div class="ups-stage relative flex items-center justify-center rounded-xl overflow-hidden bg-surface2 ring-1 ring-line" id="ups-after-box">
           <i class="bi bi-image text-2xl text-inkfaint" id="ups-after-placeholder"></i>
-          <img id="ups-after" alt="ภาพที่ขยายแล้ว" class="max-h-full max-w-full object-contain" hidden />
+          <button type="button" id="btn-ups-after-open" class="flex h-full w-full items-center justify-center bg-transparent border-none p-0 cursor-zoom-in" aria-label="ดูภาพที่ขยายแล้วแบบเต็มจอ" hidden>
+            <img id="ups-after" alt="ภาพที่ขยายแล้ว" class="max-h-full max-w-full object-contain" />
+          </button>
+          <span id="ups-after-hint" class="pointer-events-none absolute bottom-2 right-2 flex items-center gap-1 rounded-md bg-black/55 px-2 py-1 text-[11px] font-semibold text-white" hidden>
+            <i class="bi bi-arrows-fullscreen text-[10px] leading-none"></i> กดเพื่อดูเต็มจอ
+          </span>
+          <div id="ups-busy" class="ups-busy-bg absolute inset-0 flex flex-col items-center justify-center gap-2.5 backdrop-blur-sm px-4 text-center" role="status" aria-live="polite" hidden>
+            <span class="inline-block w-7 h-7 rounded-full border-[3px] border-accent/30 border-t-accent animate-spin"></span>
+            <span class="text-[13px] font-bold">กำลังขยายภาพ…</span>
+            <span class="text-[11.5px] text-inksoft" id="ups-busy-time">0 วินาที</span>
+            <span class="ups-progress-track block w-3/4 h-1.5 rounded-full overflow-hidden">
+              <span class="ups-progress-bar block h-full rounded-full bg-accent"></span>
+            </span>
+          </div>
         </div>
         <figcaption class="text-[11.5px] text-inksoft mt-1.5 text-center" id="ups-after-info"></figcaption>
       </figure>
@@ -79,5 +113,24 @@
       </button>
     </div>
     <div class="status-line mt-2.5 text-[12.5px] min-h-[16px]" id="ups-status"></div>
+  </div>
+
+  <!-- Full-screen result preview; "fit" shows the whole image, "actual" shows real pixels -->
+  <div id="ups-viewer" class="fixed inset-0 z-50 flex flex-col bg-black/90" role="dialog" aria-modal="true" aria-label="ดูภาพที่ขยายแล้ว" hidden>
+    <div class="flex flex-none items-center gap-2 px-4 py-3 text-white">
+      <span class="flex-1 min-w-0 truncate text-[13px] font-semibold" id="ups-viewer-info"></span>
+      <button type="button" id="btn-ups-viewer-zoom" class="flex items-center gap-1.5 h-9 px-3 rounded-lg border-none bg-white/15 text-white text-[12.5px] font-bold cursor-pointer hover:bg-white/30">
+        <i class="bi bi-zoom-in text-sm leading-none"></i><span>ขนาดจริง</span>
+      </button>
+      <button type="button" id="btn-ups-viewer-download" class="flex items-center gap-1.5 h-9 px-3 rounded-lg border-none bg-accent text-accentink text-[12.5px] font-bold cursor-pointer hover:bg-accentdeep">
+        <i class="bi bi-download text-sm leading-none"></i><span>ดาวน์โหลด</span>
+      </button>
+      <button type="button" id="btn-ups-viewer-close" class="flex h-9 w-9 items-center justify-center rounded-lg border-none bg-white/15 text-white cursor-pointer hover:bg-white/30" aria-label="ปิด">
+        <i class="bi bi-x-lg text-base leading-none"></i>
+      </button>
+    </div>
+    <div id="ups-viewer-stage" class="is-fit flex-1 min-h-0 overflow-auto">
+      <img id="ups-viewer-img" alt="ภาพที่ขยายแล้วแบบเต็มจอ" />
+    </div>
   </div>
 </section>

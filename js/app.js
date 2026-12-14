@@ -86,7 +86,7 @@
     $viewVideoCompress.attr('hidden', true);
     // Side-by-side views need more width than the 640px tool column.
     $('.app').toggleClass('app-wide', $view.is($viewConvertCase) || $view.is($viewColorPicker) || $view.is($viewSpotDifference))
-      .toggleClass('app-full', $view.is($viewHtmlPreview) || $view.is($viewCodeFormat) || $view.is($viewJsonFormat) || $view.is($viewTextCompare) || $view.is($viewDbCompare) || $view.is($viewOcr) || $view.is($viewTextGen))
+      .toggleClass('app-full', $view.is($viewHtmlPreview) || $view.is($viewCodeFormat) || $view.is($viewJsonFormat) || $view.is($viewTextCompare) || $view.is($viewDbCompare) || $view.is($viewOcr) || $view.is($viewTextGen) || $view.is($viewUpscale))
       .toggleClass('app-flush', $view.is($viewOcr) || $view.is($viewTextGen));
     $view.removeAttr('hidden');
     loadHeavyLibs();
@@ -7624,11 +7624,17 @@
     not_configured: 'เซิร์ฟเวอร์ยังไม่ได้ตั้งค่า FAL_KEY',
     forbidden: 'โดเมนนี้ไม่ได้รับอนุญาตให้ใช้บริการขยายภาพ'
   };
+  // Prices from fal.ai model pages; THB figures are rough estimates.
+  var UPSCALE_MODEL_NOTES = {
+    esrgan: 'Real-ESRGAN · เร็ว ราคาถูก (~0.1 บาท/ภาพ) · ตัวหนังสือและหน้าคนขนาดเล็กอาจเพี้ยน',
+    seedvr: 'SeedVR2 · รักษาตัวหนังสือและใบหน้าได้ดีกว่า ($0.001/ล้านพิกเซล ~0.4 บาท/ภาพ)',
+    topaz: 'Topaz · คุณภาพสูงสุด ปรับใบหน้าได้ ($0.08/ภาพ ~2.7 บาท)'
+  };
 
   function initUpscaleView() {
     var file = null, mime = '', srcUrl = null, srcW = 0, srcH = 0;
     var outBlob = null, outUrl = null;
-    var type = 'photo', scale = 2, busy = false;
+    var model = 'seedvr', type = 'photo', scale = 2, busy = false;
 
     var $dropzone = $('#ups-dropzone');
     var $fileInput = $('#ups-file-input');
@@ -7646,6 +7652,25 @@
     var $scales = $('#ups-scale button');
     var $face = $('#ups-face');
     var $faceWrap = $('#ups-face-wrap');
+    var $models = $('#ups-model button');
+    var $modelNote = $('#ups-model-note');
+    var $fileName = $('#ups-file-name');
+    var $panelError = $('#ups-panel-error');
+    var $btnChange = $('#btn-ups-change');
+    var $btnClear = $('#btn-ups-clear');
+    var $afterOpen = $('#btn-ups-after-open');
+    var $afterHint = $('#ups-after-hint');
+    var $busy = $('#ups-busy');
+    var $busyTime = $('#ups-busy-time');
+    var $back = $('#btn-upscale-back');
+    // Moved to <body>: the section's fade-in transform would make position:fixed relative to it.
+    var $viewer = $('#ups-viewer').appendTo(document.body);
+    var $viewerStage = $('#ups-viewer-stage');
+    var $viewerImg = $('#ups-viewer-img');
+    var $viewerInfo = $('#ups-viewer-info');
+    var $viewerZoom = $('#btn-ups-viewer-zoom');
+    var busyTimer = null;
+    var outW = 0, outH = 0;
 
     function setStatus(msg, kind) {
       $statusEl.text(msg || '');
@@ -7663,9 +7688,16 @@
       });
     }
     function renderOptions() {
+      toggleGroup($models, function ($b) { return $b.data('model') === model; });
       toggleGroup($types, function ($b) { return $b.data('type') === type; });
       toggleGroup($scales, function ($b) { return Number($b.data('scale')) === scale; });
-      $faceWrap.toggle(type === 'photo');
+      // SeedVR2 has no face option; ESRGAN's GFPGAN only suits photos.
+      $faceWrap.toggle(model === 'topaz' || (model === 'esrgan' && type === 'photo'));
+      $modelNote.text(UPSCALE_MODEL_NOTES[model]);
+    }
+    function showFileError(msg) {
+      $uploadError.text(msg || '');
+      $panelError.text(msg || '');
     }
     function limitError() {
       if (!file || srcW * srcH <= UPSCALE_MAX_INPUT_PIXELS[scale]) return '';
@@ -7676,14 +7708,62 @@
       $btnRun.prop('disabled', !file || busy || !!err);
       if (err) setStatus(err, 'bad');
     }
+    // Lock every input while a request is in flight; drop/paste are also rejected in loadFile.
+    function setBusy(on) {
+      busy = on;
+      $models.add($types).add($scales).add($face).add($back).add($btnChange).add($btnClear).prop('disabled', on);
+      $models.add($types).add($scales).toggleClass('opacity-50 pointer-events-none', on);
+      $faceWrap.toggleClass('opacity-50 pointer-events-none', on);
+      $back.toggleClass('opacity-50 pointer-events-none', on);
+      $dropzone.toggleClass('opacity-50 pointer-events-none', on)
+        .attr({ 'aria-disabled': on ? 'true' : 'false', tabindex: on ? '-1' : '0' });
+      $btnRun.find('.btn-label').text(on ? 'กำลังขยายภาพ…' : 'ขยายภาพ');
+      clearInterval(busyTimer);
+      busyTimer = null;
+      if (on) {
+        var started = Date.now();
+        $busyTime.text('0 วินาที');
+        busyTimer = setInterval(function () {
+          $busyTime.text(Math.floor((Date.now() - started) / 1000) + ' วินาที');
+        }, 1000);
+        $busy.removeAttr('hidden');
+      } else {
+        $busy.attr('hidden', true);
+      }
+      updateRunState();
+    }
     function clearResult() {
+      closeViewer();
       if (outUrl) URL.revokeObjectURL(outUrl);
       outUrl = null;
       outBlob = null;
-      $after.attr('hidden', true).removeAttr('src');
+      outW = outH = 0;
+      $after.removeAttr('src');
+      $afterOpen.attr('hidden', true);
+      $afterHint.attr('hidden', true);
       $afterPh.removeAttr('hidden');
       $afterInfo.text('');
       $btnDl.prop('disabled', true);
+    }
+
+    function setViewerFit(fit) {
+      $viewerStage.toggleClass('is-fit', fit);
+      $viewerZoom.find('i').attr('class', 'bi text-sm leading-none ' + (fit ? 'bi-zoom-in' : 'bi-zoom-out'));
+      $viewerZoom.find('span').text(fit ? 'ขนาดจริง' : 'พอดีจอ');
+    }
+    function openViewer() {
+      if (!outUrl) return;
+      $viewerImg.attr('src', outUrl);
+      $viewerInfo.text(outW && outH ? outW + ' × ' + outH + ' · ' + formatSize(outBlob.size) : formatSize(outBlob.size));
+      setViewerFit(true);
+      $viewer.removeAttr('hidden');
+      $('#btn-ups-viewer-close').trigger('focus');
+    }
+    function closeViewer() {
+      if ($viewer.attr('hidden') !== undefined) return;
+      $viewer.attr('hidden', true);
+      $viewerImg.removeAttr('src');
+      if (outUrl) $afterOpen.trigger('focus');
     }
     function detectMime(f) {
       var t = (f.type || '').toLowerCase().replace('image/jpg', 'image/jpeg');
@@ -7697,10 +7777,10 @@
     function loadFile(f) {
       if (!f) return;
       var fMime = detectMime(f);
-      if (!fMime) { $uploadError.text('รองรับเฉพาะ JPG, PNG, WEBP'); return; }
-      if (f.size > UPSCALE_MAX_BYTES) { $uploadError.text('ไฟล์ใหญ่เกิน 10 MB'); return; }
-      if (busy) { $uploadError.text('รอให้ขยายภาพปัจจุบันเสร็จก่อน'); return; }
-      $uploadError.text('');
+      if (!fMime) { showFileError('รองรับเฉพาะ JPG, PNG, WEBP'); return; }
+      if (f.size > UPSCALE_MAX_BYTES) { showFileError('ไฟล์ใหญ่เกิน 10 MB'); return; }
+      if (busy) { showFileError('รอให้ขยายภาพปัจจุบันเสร็จก่อน'); return; }
+      showFileError('');
       var url = URL.createObjectURL(f);
       var img = new Image();
       img.onload = function () {
@@ -7712,14 +7792,16 @@
         srcH = img.naturalHeight;
         $before.attr('src', url);
         $beforeInfo.text(srcW + ' × ' + srcH + ' · ' + formatSize(f.size));
+        $fileName.text(f.name || 'image');
         clearResult();
+        $dropzone.attr('hidden', true);
         $panel.css('display', 'block');
         setStatus('', 'neutral');
         updateRunState();
       };
       img.onerror = function () {
         URL.revokeObjectURL(url);
-        $uploadError.text('อ่านรูปภาพไม่ได้');
+        showFileError('อ่านรูปภาพไม่ได้');
       };
       img.src = url;
     }
@@ -7737,9 +7819,8 @@
       if (!file || busy) return;
       if (!UPSCALE_API_URL) { setStatus('ยังไม่ได้ตั้งค่า UPSCALE_API_URL ใน js/app.js', 'bad'); return; }
       var current = file;
-      busy = true;
-      updateRunState();
       clearResult();
+      setBusy(true);
       setStatus('กำลังขยายภาพ… อาจใช้เวลา 10–60 วินาที', 'neutral');
       try {
         var dataUrl = await readDataUrl(current);
@@ -7750,7 +7831,7 @@
           res = await fetch(UPSCALE_API_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: dataUrl, type: type, scale: scale, face: type === 'photo' && $face.prop('checked') })
+            body: JSON.stringify({ image: dataUrl, model: model, type: type, scale: scale, face: $face.prop('checked') })
           });
         } catch (e) {
           throw new Error('เชื่อมต่อเซิร์ฟเวอร์ขยายภาพไม่ได้');
@@ -7766,18 +7847,21 @@
         outBlob = blob;
         outUrl = URL.createObjectURL(blob);
         $after.one('load', function () {
-          $afterInfo.text(this.naturalWidth + ' × ' + this.naturalHeight + ' · ' + formatSize(blob.size));
+          outW = this.naturalWidth;
+          outH = this.naturalHeight;
+          $afterInfo.text(outW + ' × ' + outH + ' · ' + formatSize(blob.size));
         });
-        $after.attr('src', outUrl).removeAttr('hidden');
+        $after.attr('src', outUrl);
+        $afterOpen.removeAttr('hidden');
+        $afterHint.removeAttr('hidden');
         $afterPh.attr('hidden', true);
         $btnDl.prop('disabled', false);
-        setStatus('ขยายภาพสำเร็จ', 'good');
+        setStatus('ขยายภาพสำเร็จ · กดที่ภาพเพื่อดูก่อนดาวน์โหลด', 'good');
       } catch (err) {
         console.error(err);
         if (current === file) setStatus((err && err.message) || 'ขยายภาพไม่สำเร็จ', 'bad');
       } finally {
-        busy = false;
-        updateRunState();
+        setBusy(false);
       }
     }
 
@@ -7795,9 +7879,31 @@
       }
     }
 
+    $models.on('click', function () {
+      var m = $(this).data('model');
+      model = Object.prototype.hasOwnProperty.call(UPSCALE_MODEL_NOTES, m) ? m : 'seedvr';
+      renderOptions();
+    });
     $types.on('click', function () {
       type = $(this).data('type') === 'anime' ? 'anime' : 'photo';
       renderOptions();
+    });
+    $btnChange.on('click', function () { if (!busy) $fileInput.trigger('click'); });
+    $btnClear.on('click', function () {
+      if (busy) return;
+      clearResult();
+      if (srcUrl) URL.revokeObjectURL(srcUrl);
+      file = null;
+      srcUrl = null;
+      srcW = srcH = 0;
+      $before.removeAttr('src');
+      $beforeInfo.text('');
+      $fileName.text('');
+      showFileError('');
+      setStatus('', 'neutral');
+      $panel.css('display', 'none');
+      $dropzone.removeAttr('hidden');
+      updateRunState();
     });
     $scales.on('click', function () {
       scale = Number($(this).data('scale')) === 4 ? 4 : 2;
@@ -7840,6 +7946,17 @@
     });
     $btnRun.on('click', run);
     $btnDl.on('click', download);
+    $afterOpen.on('click', openViewer);
+    $('#btn-ups-viewer-close').on('click', closeViewer);
+    $('#btn-ups-viewer-download').on('click', download);
+    $viewerZoom.on('click', function () { setViewerFit(!$viewerStage.hasClass('is-fit')); });
+    $viewerImg.on('click', function () { setViewerFit(!$viewerStage.hasClass('is-fit')); });
+    // Clicking the dark area around the image closes the preview.
+    $viewerStage.on('click', function (e) { if (e.target === this) closeViewer(); });
+    $back.on('click', closeViewer);
+    $(document).on('keydown', function (e) {
+      if (e.key === 'Escape') closeViewer();
+    });
     renderOptions();
   }
 
